@@ -129,7 +129,18 @@ done < <(du -kx --max-depth=1 "$ROOT" 2>/dev/null | sort -rn | head -9)
 # unmount everything
 sync
 umount -R "$ROOT" 2>/dev/null || umount -l "$ROOT" 2>/dev/null || true
-losetup -d "$(losetup -j "$IMG" | cut -d: -f1)" 2>/dev/null || true
+# Detach every loop device backed by this image, and VERIFY it. The old
+# `losetup -d "$(losetup -j "$IMG" | cut -d: -f1)"` detaches one device and
+# says nothing if it fails — which is how "rm: cannot remove ...: Operation not
+# permitted" surfaced two steps later in the workflow, from an image still held
+# open by a loop device.
+for ld in $(losetup -j "$IMG" 2>/dev/null | cut -d: -f1); do
+    losetup -d "$ld" 2>/dev/null || true
+done
+if losetup -j "$IMG" 2>/dev/null | grep -q .; then
+    printf '::warning::loop device still attached to %s after detach\n' "$IMG" >&2
+    warn "loop device still attached to $IMG"
+fi
 sync
 
 IMG_BYTES=$(stat -c %s "$IMG")

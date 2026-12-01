@@ -42,7 +42,7 @@ losetup -d "$LOOP" 2>/dev/null || true
 rmdir "$OUT/iso" 2>/dev/null || true
 echo "kernel: $OUT/vmlinuz, initrd: $OUT/initrd.gz"
 echo "--- initrd contents check:"
-gzip -dc "$OUT/initrd.gz" 2>/dev/null | cpio -t 2>/dev/null | grep -E 'preseed\.cfg|^casperos$|firmware/rtlwifi/rtl8723bs_nic|firmware/rtl_bt/rtl8723bs' | head -8
+gzip -dc "$OUT/initrd.gz" 2>/dev/null | cpio -t 2>/dev/null | grep -E 'preseed\.cfg|^casperos$|firmware/rtlwifi/rtl8723bs_nic|firmware/rtl_bt/rtl8723bs' | sed -n '1,8p'
 echo "(preseed.cfg present in the booted initrd: $?)"
 
 # ── phase 1: run the installer (preseeded, automatic; BIOS machine) ─────────

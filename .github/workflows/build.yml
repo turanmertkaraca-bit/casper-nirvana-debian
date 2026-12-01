@@ -81,7 +81,15 @@ jobs:
           # The raw image is not uploaded anywhere (only the .xz parts are),
           # and "Run summary" has already read its size. It is 6 GB of runner
           # disk that nothing below this line needs.
-          rm -f casper-n220.img
+          #
+          # NOT fatal: this failed with "Operation not permitted" because a loop
+          # device from the build was still attached, and it took the whole job
+          # down AFTER xz had already produced a good 835 MB artifact. Freeing
+          # disk is housekeeping; it must never fail the build.
+          rm -f casper-n220.img || {
+              printf '::warning::compress: could not remove casper-n220.img (still attached to a loop device?)\n'
+              losetup -j /tmp/casper-n220.img 2>/dev/null | sed -n '1,3p' || true
+          }
           # 6 GB image of which ~2.5 GB is data compresses to ~1.1 GB, i.e.
           # below the 1900M split size, so split produces one part identical to
           # the .xz. Keep the stream form (the release flow and the flash-iso

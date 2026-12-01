@@ -130,5 +130,9 @@ unindexed=$(comm -13 <(awk '/^Filename:/ {sub("./","",$2); print $2}' Packages |
 ok "index resolves: $count packages, 0 missing"
 
 ok "offline repo: $OUT ($count packages, $(du -sh "$OUT" | cut -f1))"
-ls -la "$OUT" | head
+# `ls | head` under `set -o pipefail` is a SIGPIPE minefield: head exits after
+# 10 lines, ls is killed with SIGPIPE (141) while still writing, and pipefail
+# makes the whole script exit 141. This script has already been bitten by
+# exactly that shape once. `sed -n '1,10p'` reads to EOF instead.
+ls -la "$OUT" | sed -n '1,12p'
 rm -rf "$WORK"

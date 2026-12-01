@@ -172,7 +172,7 @@ if ! gzip -dc "$INITRD_GZ" | cpio -id --quiet 2>/dev/null; then
     die "could not extract $INITRD_GZ"
 fi
 [ -e ./init ] || die "extracted initrd has no /init — refusing to repack it"
-echo "initrd extracted: $(find . -maxdepth 2 -type d | head -5 | tr '\n' ' ')"
+echo "initrd extracted: $(find . -maxdepth 2 -type d | sed -n '1,5p' | tr '\n' ' ')"
 # merge the overlay INTO the extracted initrd — never replace anything
 mkdir -p lib/firmware
 # The overlay's firmware tree only exists if the download succeeded; cp -a of a
@@ -452,7 +452,7 @@ mv -f "$OUT_TMP" "$OUT"
 
 # ── 10. assert the tablet can actually boot the result ─────────────────────
 # The system area must be non-empty, or a dd'd stick cannot boot at all.
-SYSTEM_AREA=$(xorriso -indev "$OUT" -report_system_area plain 2>/dev/null | head -3 | tr '\n' ' ')
+SYSTEM_AREA=$(xorriso -indev "$OUT" -report_system_area plain 2>/dev/null | sed -n '1,3p' | tr '\n' ' ')
 printf '::notice::ISO system area: %s\n' "${SYSTEM_AREA:-EMPTY}" >&2
 if [ -n "$ISOHDPFX" ]; then
     xorriso -indev "$OUT" -report_system_area plain 2>/dev/null | grep -qi 'MBR' \
@@ -466,7 +466,7 @@ printf '%s\n' "$ELTORITO" | grep -qi 'efi' \
     || echo "WARNING: no EFI El Torito entry found — UEFI boot may fail" >&2
 
 # ── 10. assert the tablet can actually boot the result ─────────────────────
-B32=$(xorriso -indev "$OUT" -find / -name 'BOOTIA32.EFI' 2>/dev/null | tr -d "'" | head -1)
+B32=$(xorriso -indev "$OUT" -find / -name 'BOOTIA32.EFI' 2>/dev/null | sed -n '1p' | tr -d "'")
 [ -n "$B32" ] || die "BOOTIA32.EFI missing from the finished ISO — 32-bit UEFI would fail"
 xorriso -osirrox on -indev "$OUT" -extract "$B32" /tmp/bootia32-check.efi >/dev/null 2>&1 \
     || die "could not extract BOOTIA32.EFI ($B32) from the finished ISO"
