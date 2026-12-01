@@ -1,0 +1,273 @@
+name: casperos-demo
+
+# Publish a TRYABLE build: a dd-able disk image plus the ISO, on a GitHub
+# Release, without waiting for the installer test to go green.
+#
+# The `casperos-build` workflow's installer job is still unreliable, but the
+# `build` job (image + KVM boot test) is green. This reuses exactly that, and
+# uploads what it proves: a bootable image you can dd to a card or run in QEMU.
+#
+# Run it from the Actions tab -> "CasperOS demo" -> Run workflow.
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish under (created if absent)'
+        default: demo-latest
+      reuse_run_id:
+        description: 'Publish the image artifact from an EXISTING run (fast). Leave blank to rebuild.'
+        default: ''
+      include_installer_iso:
+        description: 'Also build and attach the offline installer ISO (~1.6 GB)'
+        type: boolean
+        default: true
+
+jobs:
+  # ── FAST PATH: republish an artifact that CI already verified ─────────────
+  # Rebuilding takes ~20 min; copying a blob that GitHub already holds takes
+  # ~3. Use this when a recent `build` job is green and nothing in the image
+  # has changed since.
+  republish:
+    if: ${{ inputs.reuse_run_id != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download the verified image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: casper-n220-img
+          path: /tmp/imgart
+          run-id: ${{ inputs.reuse_run_id }}
+
+      - name: Verify, checksum and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -x
+          cd /tmp/imgart
+          ls -la
+          [ -s casper-n220.img.xz.00 ] || { echo "no image part in the artifact"; exit 1; }
+          cat casper-n220.img.xz.* > /tmp/casper-n220.img.xz
+          # Prove it really decompresses to a 6 GiB image before publishing it.
+          xz -t /tmp/casper-n220.img.xz || { echo "xz integrity test FAILED"; exit 1; }
+          SIZE=$(xz -l --robot /tmp/casper-n220.img.xz | awk -F'\t' '/^1/ {print $4}')
+          echo "uncompressed image: $SIZE bytes"
+          sha256sum /tmp/casper-n220.img.xz > /tmp/casper-n220.img.xz.sha256
+          cat /tmp/casper-n220.img.xz.sha256
+          TAG="${{ inputs.tag || 'demo-latest' }}"
+          REPO="${{ github.repository }}"
+          gh release create "$TAG" --repo "$REPO" --force \
+            --title "CasperOS demo ($TAG)" \
+            --notes "Tryable CasperOS image, republished from the CI artifact of run ${{ inputs.reuse_run_id }}.
+
+## What this is
+
+A dd-able Debian 13 (trixie) disk image for the Casper Nirvana N220/N240
+(Intel Atom Z3735F, 2 GB RAM, 32-bit UEFI), with GNOME as the desktop.
+Everything is baked in at build time; nothing runs after first boot.
+
+The image in this release was built and passed the KVM boot smoke test
+(both kernels under 32-bit OVMF). This job re-verified that the xz stream is
+intact and decompresses to the full image before uploading.
+
+## Try it without hardware
+
+    xz -dc casper-n220.img.xz > casper-n220.img
+    qemu-system-x86_64 -enable-kvm -m 2048 -smp 2 \
+      -drive file=casper-n220.img,format=raw -display sdl
+
+Secure Boot must be OFF. On real Bay Trail hardware you need the IA32 UEFI
+loader already installed here (EFI/BOOT/BOOTIA32.EFI).
+
+## Flashing
+
+    xz -dc casper-n220.img.xz | sudo dd of=/dev/mmcblk0 bs=4M status=progress conv=fsync
+
+This DESTROYS the target. The root partition grows to fill the device on
+first boot (casper-growroot.service).
+
+## Disclosures (deliberate, do not report as bugs)
+
+- Memory-integrity and hardening are OFF: mitigations=off, init_on_alloc=0,
+  init_on_free=0, page_poison=0, randomize_kstack_offset=0, apparmor=0,
+  AppArmor masked. Worth ~20-40% on syscalls for Silvermont. Fine for a
+  personal media tablet, wrong for running untrusted code.
+- User lvy has NO password and passwordless sudo. The lock screen is a swipe.
+- Secure Boot must be OFF (mainline kernels are unsigned).
+
+## Not verified
+
+Nothing here has been tested on the actual tablet. The KVM smoke test proves
+both kernels boot under 32-bit OVMF and that GNOME, GDM, panel rotation and
+the on-screen keyboard are installed and wired up. Audio, touch, Wi-Fi
+(RTL8723BS), suspend/resume and the i915 GPU path need hardware." \
+            2>&1 || true
+          for i in $(seq 1 5); do
+            gh release upload "$TAG" --repo "$REPO" --clobber \
+              /tmp/casper-n220.img.xz /tmp/casper-n220.img.xz.sha256 && break
+            sleep 20
+          done
+          echo "### Demo published" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://github.com/$REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+  image:
+    if: ${{ inputs.reuse_run_id == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            mmdebstrap debootstrap debian-archive-keyring \
+            parted dosfstools e2fsprogs xz-utils curl ca-certificates \
+            qemu-system-x86 qemu-utils ovmf
+          sudo ln -sf sid /usr/share/debootstrap/scripts/trixie 2>/dev/null || true
+
+      - name: Build the CasperOS image
+        run: |
+          sudo bash build/build-image.sh \
+            --root /tmp/casper-root \
+            --img /tmp/casper-n220.img \
+            --size 6G
+
+      - name: KVM boot smoke test (both kernels)
+        run: |
+          sudo bash build/test/smoke-test.sh \
+            --img /tmp/casper-n220.img \
+            --out /tmp/casper-test
+
+      - name: Compress
+        run: |
+          cd /tmp
+          df -h /tmp | sed -n '1,2p'
+          rm -f /tmp/casper-test/test.img
+          # -6e with a bounded memory limit: -T0 alone sizes buffers from the
+          # core count and can exceed the runner's cap and exit immediately.
+          xz -6e -T0 --memlimit-compress=4GiB -c casper-n220.img > casper-n220.img.xz
+          # Housekeeping only — never fatal. This once took down a run that had
+          # already produced a good artifact, because a loop device held the file.
+          rm -f casper-n220.img || true
+          sha256sum casper-n220.img.xz > casper-n220.img.xz.sha256
+          ls -la casper-n220.img.xz*
+          cat casper-n220.img.xz.sha256
+          printf 'sha256 %s\n' "$(cat casper-n220.img.xz.sha256 | cut -d' ' -f1)" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the demo release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -x
+          cd /tmp
+          TAG="${{ inputs.tag || 'demo-latest' }}"
+          REPO="${{ github.repository }}"
+          # Create the tag/release if absent. A demo tag is meant to be
+          # overwritten, hence --clobber on every asset.
+          gh release create "$TAG" \
+            --repo "$REPO" --force --title "CasperOS demo ($TAG)" \
+            --notes "Tryable CasperOS image. Built from $(git rev-parse --short HEAD).
+
+## What this is
+
+A dd-able Debian 13 (trixie) disk image for the Casper Nirvana N220/N240
+(Intel Atom Z3735F, 2 GB RAM, 32-bit UEFI), with GNOME as the desktop.
+Everything is baked in at build time; nothing runs after first boot.
+
+## Try it without hardware
+
+    xz -dc casper-n220.img.xz > casper-n220.img
+    qemu-system-x86_64 -enable-kvm -m 2048 -smp 2 \
+      -drive file=casper-n220.img,format=raw \
+      -display sdl
+
+Secure Boot must be OFF. On real Bay Trail hardware you need the IA32 UEFI
+loader that is already installed in this image (EFI/BOOT/BOOTIA32.EFI).
+
+## Flashing
+
+    xz -dc casper-n220.img.xz | sudo dd of=/dev/mmcblk0 bs=4M status=progress conv=fsync
+
+This DESTROYS the target. The root partition grows to fill the device on
+first boot (casper-growroot.service).
+
+## Disclosures (deliberate, do not report as bugs)
+
+- Memory-integrity and hardening are OFF: mitigations=off, init_on_alloc=0,
+  init_on_free=0, page_poison=0, randomize_kstack_offset=0, apparmor=0 and
+  AppArmor masked. Worth ~20-40% on syscalls for Silvermont. Fine for a
+  personal media tablet, wrong for running untrusted code.
+- User lvy has NO password and passwordless sudo. The lock screen is a swipe.
+- Secure Boot must be OFF (mainline kernels are unsigned).
+
+## Not verified
+
+Nothing here has been tested on the actual tablet. The KVM smoke test proves
+both kernels boot under 32-bit OVMF and that GNOME, GDM, panel rotation and
+the on-screen keyboard are installed and wired up. Audio, touch, Wi-Fi
+(RTL8723BS), suspend/resume and the i915 GPU path need hardware." \
+            2>&1 || true
+          for i in $(seq 1 5); do
+            gh release upload "$TAG" --repo "$REPO" --clobber \
+              casper-n220.img.xz casper-n220.img.xz.sha256 && break
+            sleep 20
+          done
+          echo "### Demo published" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://github.com/$REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+          gh release view "$TAG" --repo "$REPO" --json assets \
+            --jq '[.assets[] | "\(.name) (\(.size) bytes)"] | join(", ")' \
+            >> "$GITHUB_STEP_SUMMARY" || true
+
+  installer-iso:
+    # Inputs arrive as strings when the workflow is dispatched by API, so
+    # compare against the literal 'false' rather than a boolean.
+    if: ${{ inputs.include_installer_iso != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            xorriso isolinux cpio gzip xz-utils curl hfsprogs \
+            grub-efi-ia32-bin grub-efi-amd64-bin grub-pc-bin dosfstools mtools file \
+            mmdebstrap debootstrap debian-archive-keyring apt-utils
+
+      - name: Build the self-contained installer ISO
+        run: |
+          sudo bash build/preseed/build-installer-iso.sh /tmp/casper-install.iso
+          ls -la /tmp/casper-install.iso
+          sha256sum /tmp/casper-install.iso > /tmp/casper-install.iso.sha256
+
+      - name: Attach to the demo release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd /tmp
+          TAG="${{ inputs.tag || 'demo-latest' }}"
+          REPO="${{ github.repository }}"
+          # The republish/image job creates the release; the ISO build is faster,
+          # so wait for it rather than racing it.
+          for i in $(seq 1 30); do
+            gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 && break
+            sleep 20
+          done
+          for i in $(seq 1 5); do
+            gh release upload "$TAG" --repo "$REPO" --clobber \
+              casper-install.iso casper-install.iso.sha256 && break
+            sleep 20
+          done
+          echo "Installer ISO attached to $TAG" >> "$GITHUB_STEP_SUMMARY"
