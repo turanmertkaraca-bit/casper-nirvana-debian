@@ -69,7 +69,11 @@ jobs:
           cat /tmp/casper-n220.img.xz.sha256
           TAG="${{ inputs.tag }}"
           REPO="${{ github.repository }}"
-          gh release create "$TAG" --repo "$REPO" --force \
+          # `gh release create` has no --force. A demo tag is meant to be
+          # overwritten, so delete the existing release first (its assets go
+          # with it) and recreate. Ignore "not found".
+          gh release delete "$TAG" --repo "$REPO" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" --repo "$REPO" \
             --title "CasperOS demo ($TAG)" \
             --notes-file build/demo/RELEASE-NOTES.md
           for i in 1 2 3 4 5; do
@@ -136,7 +140,11 @@ jobs:
           cd /tmp
           TAG="${{ inputs.tag }}"
           REPO="${{ github.repository }}"
-          gh release create "$TAG" --repo "$REPO" --force \
+          # `gh release create` has no --force. A demo tag is meant to be
+          # overwritten, so delete the existing release first (its assets go
+          # with it) and recreate. Ignore "not found".
+          gh release delete "$TAG" --repo "$REPO" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" --repo "$REPO" \
             --title "CasperOS demo ($TAG)" \
             --notes-file build/demo/RELEASE-NOTES.md
           for i in 1 2 3 4 5; do
