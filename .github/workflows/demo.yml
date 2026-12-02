@@ -55,7 +55,11 @@ jobs:
           cd /tmp/imgart
           ls -la
           test -s casper-n220.img.xz.00
-          cat casper-n220.img.xz.* > /tmp/casper-n220.img.xz
+          # ONLY the numbered parts. `cat casper-n220.img.xz.*` also matches
+          # casper-n220.img.xz.sha256, which appends 88 bytes of hex to the end
+          # of the stream and makes it fail integrity — exactly what `xz -t`
+          # caught here before this was published.
+          cat casper-n220.img.xz.[0-9][0-9] > /tmp/casper-n220.img.xz
           # Prove the artifact is intact and really decompresses to a full image
           # before publishing it. A corrupt download would otherwise be someone
           # else's problem to discover.
