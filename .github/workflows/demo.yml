@@ -75,7 +75,7 @@ jobs:
           gh release delete "$TAG" --repo "$REPO" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" --repo "$REPO" \
             --title "CasperOS demo ($TAG)" \
-            --notes-file build/demo/RELEASE-NOTES.md
+            --notes-file "$GITHUB_WORKSPACE/build/demo/RELEASE-NOTES.md"
           for i in 1 2 3 4 5; do
             gh release upload "$TAG" --repo "$REPO" --clobber \
               /tmp/casper-n220.img.xz /tmp/casper-n220.img.xz.sha256 && break
@@ -146,7 +146,7 @@ jobs:
           gh release delete "$TAG" --repo "$REPO" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" --repo "$REPO" \
             --title "CasperOS demo ($TAG)" \
-            --notes-file build/demo/RELEASE-NOTES.md
+            --notes-file "$GITHUB_WORKSPACE/build/demo/RELEASE-NOTES.md"
           for i in 1 2 3 4 5; do
             gh release upload "$TAG" --repo "$REPO" --clobber \
               casper-n220.img.xz casper-n220.img.xz.sha256 && break
