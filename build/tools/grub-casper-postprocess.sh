@@ -55,12 +55,22 @@ function fix_uuid(s) {
 # Debian 6.12 accessible via Shift/Esc -> Advanced options with zero legacy I2C flags.
 SUB_ID=$(awk -F"'" '/^submenu / { for (i=1;i<=NF;i++) if ($i ~ /gnulinux-advanced/) { print $i; exit } }' "$cfg")
 K515_ID=$(awk -F"'" '/menuentry .*5\.15/ && !/recovery/ { for (i=1;i<=NF;i++) if ($i ~ /gnulinux-5\.15/) { print $i; exit } }' "$cfg")
+TARGET_DEFAULT=""
 if [ -n "$SUB_ID" ] && [ -n "$K515_ID" ]; then
-    sed -i "s|^set default=.*|set default=\"${SUB_ID}>${K515_ID}\"|" "$cfg"
-    echo "Default boot target pinned to Ubuntu 5.15: ${SUB_ID}>${K515_ID}"
+    TARGET_DEFAULT="${SUB_ID}>${K515_ID}"
 elif [ -n "$K515_ID" ]; then
-    sed -i "s|^set default=.*|set default=\"${K515_ID}\"|" "$cfg"
-    echo "Default boot target pinned to Ubuntu 5.15: ${K515_ID}"
+    TARGET_DEFAULT="${K515_ID}"
+fi
+if [ -n "$TARGET_DEFAULT" ]; then
+    # Debian 00_header indents "   set default=\"0\"" inside an if/else block;
+    # match optional leading whitespace while preserving "set default=\"${next_entry}\"".
+    sed -i -E "/next_entry/! s|^([[:space:]]*)set default=.*|\\1set default=\"${TARGET_DEFAULT}\"|" "$cfg"
+    if ! grep -qE '^[[:space:]]*set default=.*gnulinux-5\.15' "$cfg"; then
+        echo "ERROR: failed to pin Ubuntu 5.15 as default in $cfg" >&2
+        grep -n 'set default=' "$cfg" >&2 || true
+        exit 1
+    fi
+    echo "Default boot target pinned to Ubuntu 5.15: ${TARGET_DEFAULT}"
 fi
 
 echo "post-processed $cfg"

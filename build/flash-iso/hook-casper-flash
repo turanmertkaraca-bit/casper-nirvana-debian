@@ -167,13 +167,13 @@ $BB sleep 10
 msg "flashing $TARGET ..."
 
 XZ_RC_FILE="/tmp/xz.rc"
-rm -f "$XZ_RC_FILE"
+$BB rm -f "$XZ_RC_FILE"
 case "$PAYLOAD" in
     *.xz)
         ( xz -dc "$PAYLOAD"; echo $? > "$XZ_RC_FILE" ) \
             | $BB dd of="$TARGET" bs=4M conv=fsync 2>/dev/null
         DD_RC=$?
-        XZ_RC=$(cat "$XZ_RC_FILE" 2>/dev/null || echo 1)
+        XZ_RC=$($BB cat "$XZ_RC_FILE" 2>/dev/null || echo 1)
         [ "$DD_RC" -eq 0 ] && [ "$XZ_RC" -eq 0 ]
         ;;
     *)
