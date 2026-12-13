@@ -33,8 +33,11 @@ for f in \
     if [ -f "$f" ]; then FVARS="$f"; break; fi
 done
 if [ -z "$FCODE" ]; then
-    PKG_URL=$(curl -fsSL https://deb.debian.org/debian/dists/trixie/main/binary-all/Packages.xz \
-        | xz -dc | awk '/^Package: ovmf-ia32$/{f=1} f && /^Filename:/{print "https://deb.debian.org/debian/"$2; exit}')
+    # Save Packages.xz to disk first and avoid early awk exit so pipefail never triggers SIGPIPE (141)
+    curl -fsSL -o /tmp/trixie-Packages.xz https://deb.debian.org/debian/dists/trixie/main/binary-all/Packages.xz
+    PKG_URL=$(xz -dc /tmp/trixie-Packages.xz \
+        | awk '/^Package: ovmf-ia32$/{f=1; next} f && /^Filename:/{print "https://deb.debian.org/debian/"$2; f=0}')
+    rm -f /tmp/trixie-Packages.xz
     [ -n "$PKG_URL" ] || { echo "FATAL: could not locate ovmf-ia32 package" >&2; exit 1; }
     curl -fsSL -o /tmp/ovmf-ia32.deb "$PKG_URL"
     rm -rf /tmp/ovmf-i32x && mkdir -p /tmp/ovmf-i32x
@@ -68,6 +71,7 @@ GRUB
 # sha256 matches", and 32MB proves that identically while keeping the
 # incompressible urandom + its .xz out of the runner's disk budget.
 dd if=/dev/urandom of="$OUT/dummy.img" bs=1M count=32 status=none
+sha256sum "$OUT/dummy.img" | cut -d' ' -f1 > "$OUT/expected.sha"
 xz -1 -c "$OUT/dummy.img" > "$OUT/dummy.img.xz"
 rm -f "$OUT/dummy.img"
 ln "$OUT/dummy.img.xz" "$ISOTREE/casper-n220.img.xz"
@@ -112,8 +116,7 @@ chk "$(grep -q 'CASPER_FLASH_DONE' "$S" && echo 1 || echo 0)" "flash completed"
 chk "$(grep -q 'FATAL' "$S" && echo 0 || echo 1)" "no fatal errors"
 
 # byte-identical check: expected sha = the ORIGINAL dummy (before compression)
-sha256sum "$OUT/dummy.img" | cut -d' ' -f1 > "$OUT/expected.sha"
-dd if="$OUT/target.disk" bs=1M count=200 status=none 2>/dev/null | sha256sum | cut -d' ' -f1 > "$OUT/target.sha"
+dd if="$OUT/target.disk" bs=1M count=32 status=none 2>/dev/null | sha256sum | cut -d' ' -f1 > "$OUT/target.sha"
 chk "$(cmp -s "$OUT/expected.sha" "$OUT/target.sha" && echo 1 || echo 0)" "SD card matches the decompressed embedded image"
 
 echo ""

@@ -148,7 +148,7 @@ done
 PAYLOADSIZE=$($BB stat -c %s "$PAYLOAD")
 case "$PAYLOAD" in
     *.xz)
-        XZSIZE=$(xz --robot -l "$PAYLOAD" 2>/dev/null | head -1 | awk '{print $5}')
+        XZSIZE=$(xz --robot -l "$PAYLOAD" 2>/dev/null | $BB awk '$1=="totals"{print $5; exit}')
         [ -n "$XZSIZE" ] && [ "$XZSIZE" -gt 0 ] 2>/dev/null && PAYLOADSIZE="$XZSIZE"
         ;;
 esac
