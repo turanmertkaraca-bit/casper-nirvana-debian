@@ -385,3 +385,27 @@ log "fixup complete — CasperOS applied"
 # A file on the installed disk is immune to log routing, and it is also the
 # only evidence that survives d-i swallowing a non-zero exit.
 : > /var/log/casperos-fixup.ok 2>/dev/null || true
+
+# Automate Enhanced H264ify + Intel Gen7 VA-API in Firefox via Enterprise Policies
+mkdir -p /etc/firefox/policies /etc/environment.d
+cat > /etc/firefox/policies/policies.json <<'FFPOLICYEOF'
+{
+  "policies": {
+    "DisableTelemetry": true,
+    "DisablePocket": true,
+    "HardwareAcceleration": true,
+    "ExtensionSettings": {
+      "{9a41bc2a-1c7e-42e3-8257-67b6656d6e22}": {
+        "installation_mode": "force_installed",
+        "install_url": "https://addons.mozilla.org/firefox/downloads/latest/enhanced-h264ify/latest.xpi"
+      }
+    },
+    "Preferences": {
+      "media.ffmpeg.vaapi.enabled": { "Value": true, "Status": "locked" },
+      "media.av1.enabled": { "Value": false, "Status": "locked" },
+      "browser.tabs.unloadOnLowMemory": { "Value": true, "Status": "locked" }
+    }
+  }
+}
+FFPOLICYEOF
+echo 'LIBVA_DRIVER_NAME=i965' > /etc/environment.d/60-casper-vaapi.conf

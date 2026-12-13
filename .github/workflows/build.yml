@@ -193,19 +193,20 @@ jobs:
           [ -n "$NN" ] || { printf '::error::sanity: could not resolve the current netinst name\n'; exit 1; }
           echo "current netinst: $NN"
           curl -fsSL --retry 3 -o /tmp/netinst-check.iso "$NB/$NN"
-          mkdir -p /tmp/nb-iso
-          mount -o loop,ro /tmp/netinst-check.iso /tmp/nb-iso || exit 1
-          cp /tmp/nb-iso/install.amd/vmlinuz /tmp/nb-vmlinuz
-          cp /tmp/nb-iso/install.amd/initrd.gz /tmp/nb-initrd.gz
-          umount /tmp/nb-iso
+          rm -f /tmp/nb-vmlinuz /tmp/nb-initrd.gz
+          xorriso -osirrox on -indev /tmp/netinst-check.iso \
+            -extract /install.amd/vmlinuz /tmp/nb-vmlinuz \
+            -extract /install.amd/initrd.gz /tmp/nb-initrd.gz
           ls -la /tmp/nb-vmlinuz /tmp/nb-initrd.gz
           # Same shape as installer-test.sh: -kernel/-initrd, serial to a file.
-          timeout 120 qemu-system-x86_64 \
+          sudo timeout 120 qemu-system-x86_64 \
             -enable-kvm -machine q35 -m 2048 -smp 2 -cpu qemu64 \
             -kernel /tmp/nb-vmlinuz -initrd /tmp/nb-initrd.gz \
-            -append "console=ttyS0,115200 DEBIAN_FRONTEND=text" \
+            -append "console=ttyS0,115200n8 earlyprintk=serial,ttyS0,115200 DEBIAN_FRONTEND=text" \
             -serial file:/tmp/netinst-sanity.log \
-            -display none -vga std -no-reboot >/dev/null 2>&1 || true
+            -display none -vga std -no-reboot \
+            >/tmp/netinst-qemu.err 2>&1 || true
+          tail -20 /tmp/netinst-qemu.err 2>/dev/null || true
           echo "--- stock netinst serial ($(stat -c %s /tmp/netinst-sanity.log 2>/dev/null || echo 0) bytes, first 20 lines):"
           head -20 /tmp/netinst-sanity.log 2>/dev/null || true
           if grep -aqE 'Linux version|Kernel command line|debian-installer' /tmp/netinst-sanity.log; then

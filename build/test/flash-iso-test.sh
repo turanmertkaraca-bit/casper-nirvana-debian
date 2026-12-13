@@ -19,18 +19,28 @@ rm -rf "$OUT" && mkdir -p "$OUT"
 
 # ── 32-bit OVMF firmware ───────────────────────────────────────────────────
 FCODE=""; FVARS=""
-for f in /usr/share/OVMF/OVMF_CODE.ia32.fd /usr/share/OVMF/OVMF32_CODE_4M.secboot.fd; do
-    [ -f "$f" ] && FCODE="$f"
+# Prefer non-SecureBoot IA32 OVMF (unsigned kernels fail under secboot without SMM)
+for f in \
+    /usr/share/OVMF/OVMF_CODE.ia32.fd \
+    /usr/share/OVMF/OVMF32_CODE_4M.fd \
+    /usr/share/ovmf/OVMF_CODE_4M.ia32.fd; do
+    if [ -f "$f" ]; then FCODE="$f"; break; fi
 done
-for f in /usr/share/OVMF/OVMF_VARS.ia32.fd /usr/share/OVMF/OVMF32_VARS_4M.fd; do
-    [ -f "$f" ] && FVARS="$f"
+for f in \
+    /usr/share/OVMF/OVMF_VARS.ia32.fd \
+    /usr/share/OVMF/OVMF32_VARS_4M.fd \
+    /usr/share/ovmf/OVMF_VARS_4M.ia32.fd; do
+    if [ -f "$f" ]; then FVARS="$f"; break; fi
 done
 if [ -z "$FCODE" ]; then
-    curl -fsSL -o /tmp/ovmf-ia32.deb \
-        http://deb.debian.org/debian/pool/main/e/edk2/ovmf-ia32_2022.11-6+deb12u2_all.deb
-    mkdir -p /tmp/ovmf-i32x && dpkg-deb -x /tmp/ovmf-ia32.deb /tmp/ovmf-i32x
-    FCODE=$(find /tmp/ovmf-i32x -name 'OVMF32_CODE*.fd' | head -1)
-    FVARS=$(find /tmp/ovmf-i32x -name 'OVMF32_VARS*.fd' | head -1)
+    PKG_URL=$(curl -fsSL https://deb.debian.org/debian/dists/trixie/main/binary-all/Packages.xz \
+        | xz -dc | awk '/^Package: ovmf-ia32$/{f=1} f && /^Filename:/{print "https://deb.debian.org/debian/"$2; exit}')
+    [ -n "$PKG_URL" ] || { echo "FATAL: could not locate ovmf-ia32 package" >&2; exit 1; }
+    curl -fsSL -o /tmp/ovmf-ia32.deb "$PKG_URL"
+    rm -rf /tmp/ovmf-i32x && mkdir -p /tmp/ovmf-i32x
+    dpkg-deb -x /tmp/ovmf-ia32.deb /tmp/ovmf-i32x
+    FCODE=$(find /tmp/ovmf-i32x -name 'OVMF*_CODE*.fd' ! -name '*secboot*' | head -1)
+    FVARS=$(find /tmp/ovmf-i32x -name 'OVMF*_VARS*.fd' ! -name '*secboot*' | head -1)
 fi
 [ -n "$FCODE" ] || { echo "FATAL: no IA32 OVMF firmware" >&2; exit 1; }
 [ -n "$FVARS" ] || FVARS="$FCODE"

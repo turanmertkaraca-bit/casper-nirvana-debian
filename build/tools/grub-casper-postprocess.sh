@@ -49,6 +49,20 @@ function fix_uuid(s) {
 }
 ' "$cfg" > "$tmp" && mv "$tmp" "$cfg"
 
+
+# Promote Ubuntu mainline 5.15.x to the default GRUB boot target (confirmed
+# working backlight + Wi-Fi + touch on Casper Nirvana N220), while keeping
+# Debian 6.12 accessible via Shift/Esc -> Advanced options with zero legacy I2C flags.
+SUB_ID=$(awk -F"'" '/^submenu / { for (i=1;i<=NF;i++) if ($i ~ /gnulinux-advanced/) { print $i; exit } }' "$cfg")
+K515_ID=$(awk -F"'" '/menuentry .*5\.15/ && !/recovery/ { for (i=1;i<=NF;i++) if ($i ~ /gnulinux-5\.15/) { print $i; exit } }' "$cfg")
+if [ -n "$SUB_ID" ] && [ -n "$K515_ID" ]; then
+    sed -i "s|^set default=.*|set default=\"${SUB_ID}>${K515_ID}\"|" "$cfg"
+    echo "Default boot target pinned to Ubuntu 5.15: ${SUB_ID}>${K515_ID}"
+elif [ -n "$K515_ID" ]; then
+    sed -i "s|^set default=.*|set default=\"${K515_ID}\"|" "$cfg"
+    echo "Default boot target pinned to Ubuntu 5.15: ${K515_ID}"
+fi
+
 echo "post-processed $cfg"
 if [ -n "$host_uuid" ] && [ -n "$img_uuid" ]; then
     if grep -q "$host_uuid" "$cfg" 2>/dev/null; then

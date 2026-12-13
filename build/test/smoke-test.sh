@@ -110,6 +110,11 @@ static_checks() {
         else
             echo "STATIC_FAIL no 5.15 GRUB entry"
         fi
+        if grep -qE '^set default=.*gnulinux-5\.15' "$cfg"; then
+            echo "STATIC_OK 5.15 set as default boot"
+        else
+            echo "STATIC_FAIL 5.15 not set as default boot"
+        fi
     } > "$OUT/static-results.txt"
     cat "$OUT/static-results.txt"
     umnt_test
@@ -120,6 +125,7 @@ static_checks() {
 # boots are unaffected.
 prep_boot1() {
     mnt_test_img
+    sed -i 's|^set default=.*|set default="0"|' "$OUT/mnt/boot/grub/grub.cfg"
     awk '
         { if (!done && $0 ~ /linux[ \t]+\/boot\/vmlinuz-6\./ && $0 !~ /console=ttyS0/) { print $0 " console=ttyS0,115200 rd.shell"; done=1; next } print }
     ' "$OUT/mnt/boot/grub/grub.cfg" > "$OUT/mnt/boot/grub/grub.cfg.new"
@@ -336,6 +342,7 @@ echo "══════════════════════ static 
 chk "$(grepq 'STATIC_OK 5.15 entry carries' "$OUT/static-results.txt")" "5.15 GRUB entry has legacy I2C params"
 chk "$(grepq 'STATIC_OK 6.12 entry has no' "$OUT/static-results.txt")" "6.12 GRUB entry clean of legacy params"
 chk "$(grepq 'STATIC_OK 5.15 GRUB entry present' "$OUT/static-results.txt")" "5.15 GRUB entry exists"
+chk "$(grepq 'STATIC_OK 5.15 set as default boot' "$OUT/static-results.txt")" "Ubuntu 5.15 pinned as default GRUB boot"
 
 echo ""
 echo "══════════════════════ 6.12 (default kernel, via GRUB) ═════════════"

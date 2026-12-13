@@ -47,6 +47,12 @@ do_env() {
     mount --bind /dev/pts "$ROOT/dev/pts"
 
     cat > "$ROOT/etc/initramfs-tools/modules" <<'MODS'
+xhci_hcd
+xhci_pci
+ehci_hcd
+ehci_pci
+usb_storage
+uas
 ahci
 ata_piix
 sd_mod
@@ -54,14 +60,19 @@ sr_mod
 mmc_block
 mmc_core
 sdhci
+sdhci_acpi
 sdhci-pci
+dw_dmac
 exfat
 vfat
 fat
+ntfs3
 nls_cp437
 nls_ascii
+nls_utf8
 ext4
 isofs
+loop
 MODS
 
     cp "$SRC/build/flash-iso/hook-casper-flash" "$ROOT/etc/initramfs-tools/hooks/casper-flash"
@@ -97,7 +108,7 @@ do_iso() {
 set timeout=3
 set default=0
 menuentry "CasperOS Auto-Flash" {
-    linux /boot/vmlinuz root=/dev/ram0 rw quiet console=tty0 console=ttyS0,115200
+    linux /boot/vmlinuz root=/dev/ram0 rw quiet fbcon=rotate:1 console=tty0 console=ttyS0,115200
     initrd /boot/initrd.img
 }
 GRUB
