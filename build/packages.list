@@ -172,9 +172,12 @@ libgl1-mesa-dri
 # That removal is a separate, deliberate decision and stays.
 firefox-esr
 mpv
+yt-dlp
+ffmpeg
+fzf
+jq
 
 # ── GNOME shell extensions (pre-enabled via dconf) ─────────────────────────
 gnome-shell-extension-manager
 gnome-shell-extension-appindicator
-gnome-shell-extension-desktop-icons-ng
 gnome-shell-extension-caffeine

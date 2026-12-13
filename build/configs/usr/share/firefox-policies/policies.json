@@ -1,18 +1,75 @@
 {
   "policies": {
+    "DisableTelemetry": true,
+    "DisablePocket": true,
+    "HardwareAcceleration": true,
+    "ExtensionSettings": {
+      "{9a41bc2a-1c7e-42e3-8257-67b6656d6e22}": {
+        "installation_mode": "force_installed",
+        "install_url": "https://addons.mozilla.org/firefox/downloads/latest/enhanced-h264ify/latest.xpi"
+      },
+      "uBlock0@raymondhill.net": {
+        "installation_mode": "force_installed",
+        "install_url": "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
+      }
+    },
     "Preferences": {
-      "media.ffmpeg.vaapi.enabled": { "Value": true, "Status": "default" },
-      "media.rdd-ffmpeg.enabled": { "Value": true, "Status": "default" },
-      "media.hardware-video-decoding.enabled": { "Value": true, "Status": "default" },
-      "browser.tabs.unloadOnLowMemory": { "Value": true, "Status": "default" },
-      "dom.ipc.processCount": { "Value": 2, "Status": "default" },
-      "browser.cache.memory.capacity": { "Value": 51200, "Status": "default" },
-      "browser.cache.disk.enable": { "Value": false, "Status": "default" },
-      "browser.sessionhistory.max_total_viewers": { "Value": 2, "Status": "default" },
-      "network.prefetch-next": { "Value": false, "Status": "default" },
-      "network.dns.disablePrefetch": { "Value": true, "Status": "default" },
-      "app.update.auto": { "Value": false, "Status": "default" },
-      "app.update.enabled": { "Value": false, "Status": "default" }
+      "media.ffmpeg.vaapi.enabled": {
+        "Value": true,
+        "Status": "default"
+      },
+      "media.rdd-ffmpeg.enabled": {
+        "Value": true,
+        "Status": "default"
+      },
+      "media.hardware-video-decoding.enabled": {
+        "Value": true,
+        "Status": "default"
+      },
+      "media.av1.enabled": {
+        "Value": false,
+        "Status": "default"
+      },
+      "media.mediasource.vp9.enabled": {
+        "Value": false,
+        "Status": "default"
+      },
+      "browser.tabs.unloadOnLowMemory": {
+        "Value": true,
+        "Status": "default"
+      },
+      "dom.ipc.processCount": {
+        "Value": 2,
+        "Status": "default"
+      },
+      "browser.cache.memory.capacity": {
+        "Value": 51200,
+        "Status": "default"
+      },
+      "browser.cache.disk.enable": {
+        "Value": false,
+        "Status": "default"
+      },
+      "browser.sessionhistory.max_total_viewers": {
+        "Value": 2,
+        "Status": "default"
+      },
+      "network.prefetch-next": {
+        "Value": false,
+        "Status": "default"
+      },
+      "network.dns.disablePrefetch": {
+        "Value": true,
+        "Status": "default"
+      },
+      "app.update.auto": {
+        "Value": false,
+        "Status": "default"
+      },
+      "app.update.enabled": {
+        "Value": false,
+        "Status": "default"
+      }
     }
   }
 }
