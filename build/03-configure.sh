@@ -89,7 +89,7 @@ chmod 440 /etc/sudoers.d/90-casper-lvy
 # ensure our helper scripts are executable (dpkg/cp may have stripped modes)
 chmod +x /usr/local/bin/touchscreen-reset /usr/local/bin/touchscreen-watchdog \
          /usr/local/bin/casper-set-governor /usr/local/bin/casper-growroot \
-         /usr/local/bin/casper-nvram 2>/dev/null || true
+         /usr/local/bin/casper-nvram /usr/local/bin/casper-optimize-initramfs 2>/dev/null || true
 
 # ── 5. firmware sanity ─────────────────────────────────────────────────────
 [ -f /lib/firmware/intel/fw_sst_0f28.bin ] \
@@ -274,6 +274,8 @@ systemctl enable casper-touchscreen-watchdog.service 2>/dev/null || true
 systemctl enable casper-cpu-governor.service 2>/dev/null || true
 systemctl enable casper-growroot.service 2>/dev/null || true
 systemctl enable casper-nvram.service 2>/dev/null || true
+systemctl enable casper-optimize-initramfs.service 2>/dev/null || true
+systemctl enable thermald.service 2>/dev/null || true
 systemctl enable zramswap.service 2>/dev/null || true
 systemctl enable earlyoom.service 2>/dev/null || true
 systemctl enable NetworkManager.service 2>/dev/null || true

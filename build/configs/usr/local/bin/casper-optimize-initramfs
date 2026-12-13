@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# CasperOS — one-shot real-hardware initramfs shrinker.
+# Runs silently after first boot ONLY on real Bay Trail eMMC hardware (never in
+# VMs/QEMU CI). Switches initramfs from generic MODULES=most/zstd (~65 MB) to
+# hardware-exact MODULES=dep/lz4 (~12 MB) for noticeably faster cold boots.
+set -euo pipefail
+
+STAMP="/var/lib/casper/initramfs-optimized"
+CONF="/etc/initramfs-tools/conf.d/99-casper.conf"
+
+[ ! -f "$STAMP" ] || exit 0
+if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt --quiet; then
+    exit 0
+fi
+[ -d /sys/block/mmcblk0 ] || exit 0
+command -v lz4 >/dev/null 2>&1 || exit 0
+command -v update-initramfs >/dev/null 2>&1 || exit 0
+
+KVER="$(uname -r)"
+INITRD="/boot/initrd.img-${KVER}"
+[ -f "$INITRD" ] || exit 0
+
+BAK_INITRD="${INITRD}.casper-bak"
+BAK_CONF="${CONF}.casper-bak"
+cp -a "$INITRD" "$BAK_INITRD"
+cp -a "$CONF" "$BAK_CONF" 2>/dev/null || true
+
+rollback() {
+    echo "casper-optimize-initramfs: verification failed — restoring backup initrd" >&2
+    mv -f "$BAK_INITRD" "$INITRD" 2>/dev/null || true
+    [ -f "$BAK_CONF" ] && mv -f "$BAK_CONF" "$CONF" 2>/dev/null || true
+    exit 0
+}
+
+cat > "$CONF" <<'EOF'
+# CasperOS — auto-tuned on first real-hardware boot for fast eMMC cold starts.
+MODULES=dep
+COMPRESS=lz4
+FSTYPE=ext4
+EOF
+
+if ! update-initramfs -u -k "$KVER"; then
+    rollback
+fi
+
+# Verify the rebuilt initrd exists and is readable before committing
+if [ ! -s "$INITRD" ]; then
+    rollback
+fi
+if command -v lsinitramfs >/dev/null 2>&1; then
+    if ! lsinitramfs "$INITRD" 2>/dev/null | grep -qE 'mmc_block|sdhci|modules.builtin'; then
+        rollback
+    fi
+fi
+
+rm -f "$BAK_INITRD" "$BAK_CONF"
+mkdir -p "$(dirname "$STAMP")"
+date -u +"%Y-%m-%dT%H:%M:%SZ" > "$STAMP"
+echo "casper-optimize-initramfs: rebuilt $INITRD with MODULES=dep + COMPRESS=lz4 ($(stat -c %s "$INITRD") bytes)"

@@ -36,3 +36,6 @@ lock-enabled=true
 
 [org/gnome/shell]
 favorite-apps=['org.gnome.Nautilus.desktop','firefox-esr.desktop','org.gnome.Console.desktop','mpv.desktop']
+
+[org/gnome/desktop/search-providers]
+disable-external=true

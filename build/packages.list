@@ -158,6 +158,8 @@ alsa-ucm-conf
 earlyoom
 zram-tools
 zstd
+lz4
+thermald
 
 # ── video acceleration (legacy i965 driver = Bay Trail correct one) ───────
 vainfo

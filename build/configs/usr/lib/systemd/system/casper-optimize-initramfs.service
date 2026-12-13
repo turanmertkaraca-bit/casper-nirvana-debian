@@ -1,0 +1,14 @@
+[Unit]
+Description=CasperOS first-boot hardware initramfs shrinker (MODULES=dep + lz4)
+ConditionVirtualization=no
+ConditionPathExists=!/var/lib/casper/initramfs-optimized
+After=graphical.target local-fs.target
+
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=idle
+ExecStart=/usr/local/bin/casper-optimize-initramfs
+
+[Install]
+WantedBy=multi-user.target
