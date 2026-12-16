@@ -8,9 +8,11 @@
 #                                                     embedding the image)
 #   build-flash-iso.sh kit <root> <out.zip>            build the ESP kit
 #
-# The ISO boots on 32-bit UEFI (Bay Trail) and, from within the initramfs,
-# finds casper-n220.img — on the USB stick OR embedded in the ISO itself —
-# flashes the internal disk, and reboots. Zero typing, zero keyboard.
+# The ISO boots on 32-bit UEFI (Bay Trail) with full UEFI GOP video (never
+# blind mode!) and, from within the initramfs, finds casper-n220.img.xz —
+# either loose on the USB stick, inside casper-flash.iso on a Ventoy USB
+# stick (loop-mounted), or on /dev/sr0 — flashes the internal eMMC, and
+# reboots. Zero typing, zero keyboard, zero live session.
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 CMD="${1:-}"
@@ -51,6 +53,7 @@ xhci_hcd
 xhci_pci
 ehci_hcd
 ehci_pci
+uhci_hcd
 usb_storage
 uas
 ahci
@@ -62,7 +65,9 @@ mmc_core
 sdhci
 sdhci_acpi
 sdhci-pci
+cqhci
 dw_dmac
+iosf_mbi
 exfat
 vfat
 fat
@@ -73,6 +78,7 @@ nls_utf8
 ext4
 isofs
 loop
+dm_mod
 MODS
 
     cp "$SRC/build/flash-iso/hook-casper-flash" "$ROOT/etc/initramfs-tools/hooks/casper-flash"
@@ -104,17 +110,29 @@ do_iso() {
     mkdir -p "$ISODIR/boot/grub"
     cp "$VMLINUZ" "$ISODIR/boot/vmlinuz"
     cp "$INITRD" "$ISODIR/boot/initrd.img"
+    # Load UEFI GOP video modules + keep gfxpayload + nomodeset so Bay Trail
+    # tablets NEVER boot in blind mode or lose PWM backlight during flashing.
+    # console=tty0 is LAST so /dev/console displays live progress on screen.
     cat > "$ISODIR/boot/grub/grub.cfg" <<'GRUB'
+insmod all_video
+insmod efi_gop
+insmod efi_uga
+insmod font
+if loadfont /boot/grub/fonts/unicode.pf2 ; then
+    insmod gfxterm
+    set gfxmode=auto
+    terminal_output gfxterm
+fi
+set gfxpayload=keep
 set timeout=3
 set default=0
-menuentry "CasperOS Auto-Flash" {
-    linux /boot/vmlinuz root=/dev/ram0 rw quiet fbcon=rotate:1 console=tty0 console=ttyS0,115200
+menuentry "CasperOS Auto-Flash (Ventoy / USB)" {
+    linux /boot/vmlinuz root=/dev/ram0 rw nomodeset console=ttyS0,115200 console=tty0
     initrd /boot/initrd.img
 }
 GRUB
     if [ -n "$PAYLOAD" ]; then
         info "embedding payload: $PAYLOAD"
-        # name it by type: the flasher accepts casper-n220.img (raw) or .xz
         local PNAME
         case "$PAYLOAD" in
             *.xz) PNAME="casper-n220.img.xz" ;;
@@ -125,7 +143,6 @@ GRUB
     fi
 
     info "building hybrid ISO (BIOS + UEFI x64 + UEFI IA32)"
-    #: allows multi-extent files > 4GB (the embedded image)
     grub-mkrescue -o "$OUT" "$ISODIR" -- -volid CASPER_FLASH -joliet on
     rm -rf "$ISODIR"
     ok "ISO: $OUT ($(stat -c %s "$OUT") bytes)"
@@ -135,27 +152,28 @@ GRUB
 do_kit() {
     local ROOT="${2:?usage: kit <root> <out.zip>}"
     local OUT="${3:?usage: kit <root> <out.zip>}"
-
     local VMLINUZ INITRD
     VMLINUZ=$(ls "$ROOT"/boot/vmlinuz-* | head -1)
     INITRD=$(ls "$ROOT"/boot/initrd.img-* | head -1)
-
     local KITDIR=/tmp/esp-kit
     rm -rf "$KITDIR"; mkdir -p "$KITDIR"
-
     cat > /tmp/esp-kit-grub.cfg <<'GRUB'
+insmod all_video
+insmod efi_gop
+set gfxmode=auto
+set gfxpayload=keep
 set timeout=0
 set default=0
 search --no-floppy --set=root --file /flash/vmlinuz
 insmod exfat
 insmod fat
 insmod part_gpt
-linux /flash/vmlinuz root=/dev/ram0 rw quiet console=tty0 console=ttyS0,115200
+linux /flash/vmlinuz root=/dev/ram0 rw nomodeset console=ttyS0,115200 console=tty0
 initrd /flash/initrd.img
 GRUB
     grub-mkimage -O i386-efi -p /boot/grub -c /tmp/esp-kit-grub.cfg \
         -o "$KITDIR/BOOTIA32.EFI" \
-        ext2 exfat fat part_gpt part_msdos iso9660 search search_fs_file linux normal
+        all_video efi_gop ext2 exfat fat part_gpt part_msdos iso9660 search search_fs_file linux normal
     cp "$VMLINUZ" "$KITDIR/vmlinuz"
     cp "$INITRD" "$KITDIR/initrd.img"
     cat > "$KITDIR/README.txt" <<'EOF'
@@ -165,12 +183,8 @@ CasperOS ESP flash kit — for tablets whose firmware cannot boot Ventoy.
    with the BOOTIA32.EFI from this kit. (Keep the other Ventoy files.)
 2. Copy vmlinuz + initrd.img to the main (data) partition in a folder
    named "flash"  ->  /flash/vmlinuz  /flash/initrd.img
-3. Put casper-n220.img (the raw image, not the .xz!) on the data partition.
-4. Boot the tablet. It flashes the internal disk automatically.
-
-Layout on the stick:
-   ESP partition:   /EFI/BOOT/BOOTIA32.EFI   (this kit's file)
-   Data partition:  /flash/vmlinuz, /flash/initrd.img, casper-n220.img
+3. Put casper-n220.img.xz (or casper-flash.iso) on the data partition.
+4. Boot the tablet. It flashes the internal eMMC automatically.
 EOF
     ( cd "$KITDIR" && zip -qr "$OUT" BOOTIA32.EFI vmlinuz initrd.img README.txt )
     rm -rf "$KITDIR"

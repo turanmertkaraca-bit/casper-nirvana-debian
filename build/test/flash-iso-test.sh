@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # End-to-end test of the CasperOS self-contained flash ISO under QEMU with
-# 32-bit OVMF firmware (the tablet's exact boot path):
-#   -cdrom test.iso  (flash env with a 200MB casper-n220.img embedded)
-#        + SD-card target (the internal eMMC stand-in)
-# The flasher must find the embedded image on the CD, flash /dev/mmcblk0,
-# and the SD card must end up byte-identical to the embedded image.
+# 32-bit IA32 OVMF firmware (the tablet's exact boot path):
+#   Test 1 (CD-ROM):  -cdrom test.iso -> flashes /dev/mmcblk0, verifies SHA-256
+#   Test 2 (Ventoy!): payload-free loader ISO + USB xHCI drive containing
+#                     /casper-flash.iso -> initramfs mounts USB, loop-mounts
+#                     casper-flash.iso, flashes /dev/mmcblk0, verifies SHA-256!
 #
 # Usage: sudo ./flash-iso-test.sh <flash-root> <outdir>
 set -euo pipefail
@@ -14,7 +14,6 @@ OUT="${2:-/tmp/flash-test}"
 
 command -v qemu-system-x86_64 >/dev/null || { echo "qemu missing" >&2; exit 1; }
 command -v grub-mkrescue >/dev/null || { echo "grub-mkrescue missing" >&2; exit 1; }
-
 rm -rf "$OUT" && mkdir -p "$OUT"
 
 # ── 32-bit OVMF firmware ───────────────────────────────────────────────────
@@ -33,7 +32,6 @@ for f in \
     if [ -f "$f" ]; then FVARS="$f"; break; fi
 done
 if [ -z "$FCODE" ]; then
-    # Save Packages.xz to disk first and avoid early awk exit so pipefail never triggers SIGPIPE (141)
     curl -fsSL -o /tmp/trixie-Packages.xz https://deb.debian.org/debian/dists/trixie/main/binary-all/Packages.xz
     PKG_URL=$(xz -dc /tmp/trixie-Packages.xz \
         | awk '/^Package: ovmf-ia32$/{f=1; next} f && /^Filename:/{print "https://deb.debian.org/debian/"$2; f=0}')
@@ -50,38 +48,65 @@ fi
 cp -f "$FVARS" "$OUT/vars.fd" 2>/dev/null || cp -f "$FCODE" "$OUT/vars.fd"
 echo "firmware: $FCODE"
 
-# ── build the self-contained test ISO (env + embedded compressed image) ─────
+# ── build test ISO (embedded 32MB compressed image) + Ventoy loader ISO ────
 VMLINUZ=$(ls "$ROOT"/boot/vmlinuz-* | head -1)
 INITRD=$(ls "$ROOT"/boot/initrd.img-* | head -1)
 [ -n "$VMLINUZ" ] && [ -n "$INITRD" ] || { echo "no kernel/initrd in $ROOT" >&2; exit 1; }
-ISOTREE="$OUT/isotree"
-mkdir -p "$ISOTREE/boot/grub"
-cp "$VMLINUZ" "$ISOTREE/boot/vmlinuz"
-cp "$INITRD" "$ISOTREE/boot/initrd.img"
-cat > "$ISOTREE/boot/grub/grub.cfg" <<'GRUB'
-set timeout=3
+
+make_iso_tree() {
+    local dir="$1"
+    rm -rf "$dir" && mkdir -p "$dir/boot/grub"
+    cp "$VMLINUZ" "$dir/boot/vmlinuz"
+    cp "$INITRD" "$dir/boot/initrd.img"
+    cat > "$dir/boot/grub/grub.cfg" <<'GRUB'
+insmod all_video
+insmod efi_gop
+insmod efi_uga
+set gfxmode=auto
+set gfxpayload=keep
+set timeout=1
 set default=0
 menuentry "CasperOS Auto-Flash" {
-    linux /boot/vmlinuz root=/dev/ram0 rw quiet console=tty0 console=ttyS0,115200
+    linux /boot/vmlinuz root=/dev/ram0 rw nomodeset console=ttyS0,115200 console=tty0
     initrd /boot/initrd.img
 }
 GRUB
-# a 32MB random image, compressed (as the real release embeds the .xz).
-# 200MB was pointless: the test only asserts "payload found -> flashed ->
-# sha256 matches", and 32MB proves that identically while keeping the
-# incompressible urandom + its .xz out of the runner's disk budget.
+}
+
 dd if=/dev/urandom of="$OUT/dummy.img" bs=1M count=32 status=none
 sha256sum "$OUT/dummy.img" | cut -d' ' -f1 > "$OUT/expected.sha"
 xz -1 -c "$OUT/dummy.img" > "$OUT/dummy.img.xz"
 rm -f "$OUT/dummy.img"
-ln "$OUT/dummy.img.xz" "$ISOTREE/casper-n220.img.xz"
-grub-mkrescue -o "$OUT/test.iso" "$ISOTREE" -- -volid CASPER_FLASH -joliet on >/dev/null 2>&1
+
+# 1. Self-contained test.iso (embeds casper-n220.img.xz)
+make_iso_tree "$OUT/isotree"
+ln "$OUT/dummy.img.xz" "$OUT/isotree/casper-n220.img.xz"
+grub-mkrescue -o "$OUT/test.iso" "$OUT/isotree" -- -volid CASPER_FLASH -joliet on >/dev/null 2>&1
 echo "test ISO: $OUT/test.iso ($(stat -c %s "$OUT/test.iso") bytes)"
 
-# ── blank SD-card target (stands in for the internal eMMC) ─────────────────
-truncate -s 2G "$OUT/target.disk"
+# 2. Payload-free loader ISO (simulates Ventoy booting kernel/initrd without exposing /dev/sr0 payload)
+make_iso_tree "$OUT/loader-tree"
+grub-mkrescue -o "$OUT/ventoy-loader.iso" "$OUT/loader-tree" -- -volid VENTOY_BOOT -joliet on >/dev/null 2>&1
 
-# ── boot: the ISO as CD + SD-card target ───────────────────────────────────
+# 3. Simulated Ventoy USB stick (MBR partition 1 containing /casper-flash.iso)
+truncate -s 160M "$OUT/ventoy-usb.img"
+printf 'label: dos\n2048,,83\n' | sfdisk "$OUT/ventoy-usb.img" >/dev/null
+VLOOP=$(losetup -f --show -P "$OUT/ventoy-usb.img")
+mkfs.ext4 -q "${VLOOP}p1"
+mkdir -p "$OUT/ventoy-mnt"
+mount "${VLOOP}p1" "$OUT/ventoy-mnt"
+cp "$OUT/test.iso" "$OUT/ventoy-mnt/casper-flash.iso"
+umount "$OUT/ventoy-mnt"
+losetup -d "$VLOOP"
+echo "simulated Ventoy USB: $OUT/ventoy-usb.img (contains /casper-flash.iso)"
+
+pass=0; fail=0
+chk() { if [ "$1" = "1" ]; then pass=$((pass+1)); echo "  PASS: $2"; else fail=$((fail+1)); echo "  FAIL: $2"; fi; }
+
+# ── Test 1: Direct CD-ROM boot (/dev/sr0) ──────────────────────────────────
+echo "=== Test 1: direct CD-ROM boot ==="
+truncate -s 2G "$OUT/target.disk"
+cp -f "$FVARS" "$OUT/vars1.fd" 2>/dev/null || cp -f "$FCODE" "$OUT/vars1.fd"
 qemu-system-x86_64 \
     -enable-kvm -machine q35 -m 1024 -cpu qemu64 \
     -cdrom "$OUT/test.iso" \
@@ -89,35 +114,61 @@ qemu-system-x86_64 \
     -drive if=none,id=sd,file="$OUT/target.disk",format=raw \
     -device sd-card,drive=sd \
     -drive if=pflash,format=raw,readonly=on,file="$FCODE" \
-    -drive if=pflash,format=raw,file="$OUT/vars.fd" \
-    -chardev socket,id=ser,path="$OUT/ser.sock",server=on,wait=off \
+    -drive if=pflash,format=raw,file="$OUT/vars1.fd" \
+    -chardev socket,id=ser,path="$OUT/ser1.sock",server=on,wait=off \
     -serial chardev:ser \
     -display none -vga std -no-reboot \
-    > "$OUT/qemu.log" 2>&1 &
+    > "$OUT/qemu1.log" 2>&1 &
 QPID=$!
-
-python3 "$SRC/test/qemu-wait.py" "$OUT/ser.sock" "CASPER_FLASH_DONE" 600 \
+python3 "$SRC/test/qemu-wait.py" "$OUT/ser1.sock" "CASPER_FLASH_DONE" 600 \
     > "$OUT/serial.log" 2>&1 || true
-
 sleep 2
 kill "$QPID" 2>/dev/null || true
 wait "$QPID" 2>/dev/null || true
-
-echo "--- serial log:"
 cat "$OUT/serial.log"
 
-# ── verdicts ───────────────────────────────────────────────────────────────
-pass=0; fail=0
-chk() { if [ "$1" = "1" ]; then pass=$((pass+1)); echo "  PASS: $2"; else fail=$((fail+1)); echo "  FAIL: $2"; fi; }
 S="$OUT/serial.log"
-chk "$(grep -q 'payload found on /dev/sr0' "$S" && echo 1 || echo 0)" "payload located INSIDE the ISO (sr0)"
-chk "$(grep -q 'flashing /dev/mmcblk0' "$S" && echo 1 || echo 0)" "target = internal SD/eMMC (mmcblk0)"
-chk "$(grep -q 'CASPER_FLASH_DONE' "$S" && echo 1 || echo 0)" "flash completed"
-chk "$(grep -q 'FATAL' "$S" && echo 0 || echo 1)" "no fatal errors"
+chk "$(grep -q 'payload found on /dev/sr0' "$S" && echo 1 || echo 0)" "CD-ROM: payload located INSIDE the ISO (sr0)"
+chk "$(grep -q 'flashing /dev/mmcblk0' "$S" && echo 1 || echo 0)" "CD-ROM: target = internal eMMC (mmcblk0)"
+chk "$(grep -q 'CASPER_FLASH_DONE' "$S" && echo 1 || echo 0)" "CD-ROM: flash completed"
+chk "$(grep -q 'FATAL' "$S" && echo 0 || echo 1)" "CD-ROM: no fatal errors"
+dd if="$OUT/target.disk" bs=1M count=32 status=none 2>/dev/null | sha256sum | cut -d' ' -f1 > "$OUT/target1.sha"
+chk "$(cmp -s "$OUT/expected.sha" "$OUT/target1.sha" && echo 1 || echo 0)" "CD-ROM: eMMC matches decompressed embedded image"
 
-# byte-identical check: expected sha = the ORIGINAL dummy (before compression)
-dd if="$OUT/target.disk" bs=1M count=32 status=none 2>/dev/null | sha256sum | cut -d' ' -f1 > "$OUT/target.sha"
-chk "$(cmp -s "$OUT/expected.sha" "$OUT/target.sha" && echo 1 || echo 0)" "SD card matches the decompressed embedded image"
+# ── Test 2: Ventoy Normal Mode (USB xHCI stick containing /casper-flash.iso) ─
+echo "=== Test 2: Ventoy Normal Mode (USB loop-mount of /casper-flash.iso) ==="
+truncate -s 2G "$OUT/target-ventoy.disk"
+cp -f "$FVARS" "$OUT/vars2.fd" 2>/dev/null || cp -f "$FCODE" "$OUT/vars2.fd"
+qemu-system-x86_64 \
+    -enable-kvm -machine q35 -m 1024 -cpu qemu64 \
+    -cdrom "$OUT/ventoy-loader.iso" \
+    -device qemu-xhci \
+    -drive if=none,id=usb,file="$OUT/ventoy-usb.img",format=raw \
+    -device usb-storage,drive=usb \
+    -device sdhci-pci \
+    -drive if=none,id=sd,file="$OUT/target-ventoy.disk",format=raw \
+    -device sd-card,drive=sd \
+    -drive if=pflash,format=raw,readonly=on,file="$FCODE" \
+    -drive if=pflash,format=raw,file="$OUT/vars2.fd" \
+    -chardev socket,id=ser,path="$OUT/ser2.sock",server=on,wait=off \
+    -serial chardev:ser \
+    -display none -vga std -no-reboot \
+    > "$OUT/qemu2.log" 2>&1 &
+QPID=$!
+python3 "$SRC/test/qemu-wait.py" "$OUT/ser2.sock" "CASPER_FLASH_DONE" 600 \
+    > "$OUT/serial-ventoy.log" 2>&1 || true
+sleep 2
+kill "$QPID" 2>/dev/null || true
+wait "$QPID" 2>/dev/null || true
+cat "$OUT/serial-ventoy.log"
+
+SV="$OUT/serial-ventoy.log"
+chk "$(grep -q 'payload found on /dev/sda1:casper-flash.iso' "$SV" && echo 1 || echo 0)" "Ventoy USB: found & loop-mounted /casper-flash.iso on /dev/sda1"
+chk "$(grep -q 'flashing /dev/mmcblk0' "$SV" && echo 1 || echo 0)" "Ventoy USB: target = internal eMMC (mmcblk0)"
+chk "$(grep -q 'CASPER_FLASH_DONE' "$SV" && echo 1 || echo 0)" "Ventoy USB: flash completed"
+chk "$(grep -q 'FATAL' "$SV" && echo 0 || echo 1)" "Ventoy USB: no fatal errors"
+dd if="$OUT/target-ventoy.disk" bs=1M count=32 status=none 2>/dev/null | sha256sum | cut -d' ' -f1 > "$OUT/target2.sha"
+chk "$(cmp -s "$OUT/expected.sha" "$OUT/target2.sha" && echo 1 || echo 0)" "Ventoy USB: eMMC matches decompressed image from loop-mounted ISO"
 
 echo ""
 echo "  PASS: $pass   FAIL: $fail"

@@ -1,7 +1,11 @@
 #!/bin/sh
 # CasperOS Auto-Flash initramfs hook — hardened for real Casper Nirvana N220/N240.
-# Includes Bay Trail ACPI eMMC (sdhci_acpi, dw_dmac), USB Ventoy drivers
-# (xhci_pci, ehci_pci, usb_storage, uas, ntfs3), and verified xz exit checking.
+# Supports:
+#  1. Ventoy Normal Mode (mounts USB stick, finds casper-flash*.iso, loop-mounts ISO!)
+#  2. Loose casper-n220.img[.xz] on USB stick root or /CasperOS/
+#  3. Direct optical / QEMU -cdrom (/dev/sr0)
+#  4. Bay Trail ACPI/PCI eMMC (sdhci_acpi, sdhci_pci, cqhci, dw_dmac, iosf_mbi)
+#  5. Live screen progress & verified xz + dd exit codes
 PREREQ=""
 prereqs() { echo "$PREREQ"; }
 case $1 in
@@ -12,6 +16,9 @@ esac
 
 copy_exec /bin/busybox /bin
 copy_exec /bin/busybox /sbin/modprobe 2>/dev/null || true
+copy_exec /sbin/losetup /sbin/losetup 2>/dev/null || true
+copy_exec /bin/mount /bin/mount 2>/dev/null || true
+copy_exec /bin/umount /bin/umount 2>/dev/null || true
 copy_exec /usr/bin/xz /usr/bin/xz 2>/dev/null || true
 
 cat > "${DESTDIR}/init" <<'INITEOF'
@@ -27,44 +34,72 @@ msg() {
 }
 
 die() {
+    msg "==================================================="
     msg "FATAL: $*"
-    msg "Dropping to a shell. Put 'casper-n220.img.xz' on the Ventoy stick root or inside the ISO."
+    msg "No changes were written to Windows/eMMC if flashing had not started."
+    msg "Dropping to an emergency shell."
+    msg "==================================================="
     exec /bin/sh
 }
 
-$BB mkdir -p /proc /sys /dev /dev/pts /tmp /run /mnt
+$BB mkdir -p /proc /sys /dev /dev/pts /tmp /run /mnt /mnt-iso
 $BB mount -t proc proc /proc 2>/dev/null
 $BB mount -t sysfs sysfs /sys 2>/dev/null
 $BB mount -t devtmpfs devtmpfs /dev 2>/dev/null
 $BB mount -t devpts devpts /dev/pts 2>/dev/null
 
+msg "==================================================="
+msg "  CasperOS N220/N240 Direct Auto-Flasher (v1.2.0)"
+msg "==================================================="
+
 MODPROBE=/sbin/modprobe
 [ -x "$MODPROBE" ] || MODPROBE="$BB modprobe"
 MOUNT=/bin/mount
 [ -x "$MOUNT" ] || MOUNT="$BB mount"
+UMOUNT=/bin/umount
+[ -x "$UMOUNT" ] || UMOUNT="$BB umount"
+LOSETUP=/sbin/losetup
+[ -x "$LOSETUP" ] || LOSETUP="$BB losetup"
 
-# Bay Trail ACPI eMMC + USB Ventoy storage + optical + filesystems
+# Bay Trail ACPI/PCI eMMC + USB Ventoy storage + loop + optical + filesystems
 MPS=""
 for m in xhci_hcd xhci_pci ehci_hcd ehci_pci uhci_hcd usb_storage uas \
          ahci ata_piix sd_mod sr_mod \
-         mmc_core mmc_block sdhci sdhci_acpi sdhci_pci dw_dmac \
-         exfat vfat fat ntfs3 nls_cp437 nls_ascii nls_utf8 ext4 isofs loop; do
+         mmc_core mmc_block sdhci sdhci_acpi sdhci_pci cqhci dw_dmac iosf_mbi \
+         exfat vfat fat ntfs3 nls_cp437 nls_ascii nls_utf8 ext4 isofs loop dm_mod; do
     e=$($MODPROBE "$m" 2>&1) || MPS="$MPS $m:$e"
 done
 [ -z "$MPS" ] || msg "modprobe notes:$MPS"
 
-msg "waiting for USB stick and Bay Trail eMMC..."
+# Ensure loop device nodes exist for Ventoy ISO loop-mounting
+[ -c /dev/loop-control ] || $BB mknod /dev/loop-control c 10 237 2>/dev/null || true
+for i in 0 1 2 3; do
+    [ -b "/dev/loop$i" ] || $BB mknod "/dev/loop$i" b 7 "$i" 2>/dev/null || true
+done
+
+# Wait for BOTH internal eMMC (mmcblk) AND USB/optical boot media (sd* or sr*)!
+# Internal eMMC appears in <0.3s while slow USB 2.0 Ventoy sticks take 3-6s.
+msg "waiting for USB Ventoy stick and Bay Trail eMMC..."
 DEVS=""
-for try in 1 2 3 4 5 6; do
+for try in 1 2 3 4 5 6 7 8; do
     DEVS=""
+    HAS_MMC=0
+    HAS_MEDIA=0
     for d in /sys/block/sd[a-z] /sys/block/mmcblk[0-9] /sys/block/sr[0-9]; do
-        [ -d "$d" ] && DEVS="$DEVS $(basename "$d")"
+        [ -d "$d" ] || continue
+        bn=$($BB basename "$d")
+        DEVS="$DEVS $bn"
+        case "$bn" in
+            mmcblk*) HAS_MMC=1 ;;
+            sd*|sr*) HAS_MEDIA=1 ;;
+        esac
     done
-    echo "$DEVS" | grep -q "mmcblk" && break
+    [ "$HAS_MMC" = 1 ] && [ "$HAS_MEDIA" = 1 ] && break
     $BB sleep 2
 done
 msg "devices present:${DEVS:- none}"
 
+# Kick partition re-read on discovered disks
 for d in $DEVS; do
     $BB dd if="/dev/$d" of=/dev/null bs=512 count=1 2>/dev/null
 done
@@ -94,29 +129,64 @@ find_payload() {
     return 1
 }
 
-msg "scanning disk partitions for casper-n220.img[.xz]..."
+try_mount_part() {
+    local dev="$1"
+    $BB mkdir -p /mnt
+    $MOUNT -t exfat -o ro "$dev" /mnt 2>/dev/null && return 0
+    $MOUNT -t ntfs3 -o ro "$dev" /mnt 2>/dev/null && return 0
+    $BB mount -t vfat -o ro "$dev" /mnt 2>/dev/null && return 0
+    $MOUNT -t ext4 -o ro "$dev" /mnt 2>/dev/null && return 0
+    $MOUNT -t vfat -o ro "$dev" /mnt 2>/dev/null && return 0
+    $MOUNT -t iso9660 -o ro "$dev" /mnt 2>/dev/null && return 0
+    return 1
+}
+
+try_ventoy_isos() {
+    local part="$1" disk="$2" iso isoname
+    for iso in \
+        /mnt/casper-flash*.iso /mnt/*casper*.iso \
+        /mnt/*/casper-flash*.iso /mnt/*/*casper*.iso \
+        /mnt/*/*/casper-flash*.iso /mnt/*/*/*casper*.iso \
+        /mnt/*.iso /mnt/*/*.iso; do
+        [ -f "$iso" ] || continue
+        isoname=$($BB basename "$iso")
+        msg "checking Ventoy ISO $part:$isoname ..."
+        $UMOUNT /mnt-iso 2>/dev/null || true
+        $LOSETUP -d /dev/loop0 2>/dev/null || true
+        if $LOSETUP /dev/loop0 "$iso" 2>/dev/null && \
+           ( $MOUNT -t iso9660 -o ro /dev/loop0 /mnt-iso 2>/dev/null || \
+             $BB mount -t iso9660 -o ro /dev/loop0 /mnt-iso 2>/dev/null ); then
+            if find_payload /mnt-iso "$part:$isoname" "$disk"; then
+                return 0
+            fi
+            $UMOUNT /mnt-iso 2>/dev/null || true
+            $LOSETUP -d /dev/loop0 2>/dev/null || true
+        fi
+    done
+    return 1
+}
+
+msg "scanning USB sticks for casper-n220.img[.xz] or Ventoy casper-flash.iso..."
 for d in /sys/block/sd[a-z] /sys/block/mmcblk[0-9]; do
     [ -d "$d" ] || continue
-    disk="/dev/$(basename "$d")"
-    for part in "$disk"[0-9]*; do
+    disk="/dev/$($BB basename "$d")"
+    for part in "$disk"[0-9]* "$disk"p[0-9]* "$disk"; do
         [ -b "$part" ] || continue
-        $BB mkdir -p /mnt
-        if $MOUNT -t exfat -o ro "$part" /mnt 2>/dev/null || \
-           $MOUNT -t ntfs3 -o ro "$part" /mnt 2>/dev/null || \
-           $BB mount -t vfat  -o ro "$part" /mnt 2>/dev/null || \
-           $MOUNT -t ext4  -o ro "$part" /mnt 2>/dev/null || \
-           $MOUNT -t vfat  -o ro "$part" /mnt 2>/dev/null; then
+        if try_mount_part "$part"; then
             msg "mounted $part"
             if find_payload /mnt "$part" "$disk"; then
                 break 2
             fi
-            $BB umount /mnt 2>/dev/null
+            if try_ventoy_isos "$part" "$disk"; then
+                break 2
+            fi
+            $UMOUNT /mnt 2>/dev/null || $BB umount /mnt 2>/dev/null || true
         fi
     done
 done
 
 if [ -z "$PAYLOAD" ]; then
-    msg "scanning optical drives for casper-n220.img[.xz]..."
+    msg "scanning optical drives (/dev/sr*) for casper-n220.img[.xz]..."
     for cd in /dev/sr?; do
         [ -b "$cd" ] || continue
         $BB mkdir -p /mnt
@@ -126,24 +196,24 @@ if [ -z "$PAYLOAD" ]; then
             if find_payload /mnt "$cd" "$cd"; then
                 break
             fi
-            $BB umount /mnt 2>/dev/null
+            $UMOUNT /mnt 2>/dev/null || $BB umount /mnt 2>/dev/null || true
         fi
     done
 fi
 
-[ -n "$PAYLOAD" ] || die "casper-n220.img[.xz] not found (not on USB, not in ISO)"
+[ -n "$PAYLOAD" ] || die "casper-n220.img[.xz] or casper-flash.iso not found on USB or optical drive"
 
 TARGET=""
 for d in /sys/block/mmcblk[0-9]; do
     [ -d "$d" ] || continue
-    disk="/dev/$(basename "$d")"
+    disk="/dev/$($BB basename "$d")"
     [ "$disk" = "$SRCDISK" ] && continue
     if [ -n "$TARGET" ]; then
         die "multiple internal disks ($TARGET and $disk) — remove any microSD card before flashing"
     fi
     TARGET="$disk"
 done
-[ -n "$TARGET" ] || die "no internal (eMMC) target disk found"
+[ -n "$TARGET" ] || die "no internal (eMMC) target disk found (devices:$DEVS)"
 
 PAYLOADSIZE=$($BB stat -c %s "$PAYLOAD")
 case "$PAYLOAD" in
@@ -152,19 +222,35 @@ case "$PAYLOAD" in
         [ -n "$XZSIZE" ] && [ "$XZSIZE" -gt 0 ] 2>/dev/null && PAYLOADSIZE="$XZSIZE"
         ;;
 esac
-TARGETSIZE=$(( $(cat "/sys/block/$(basename "$TARGET")/size") * 512 ))
+TARGETNAME=$($BB basename "$TARGET")
+TARGETSIZE=$(( $($BB cat "/sys/block/$TARGETNAME/size") * 512 ))
 [ "$TARGETSIZE" -ge "$PAYLOADSIZE" ] || die "target disk ($TARGET) is smaller than the image"
+
+PAYLOAD_MB=$(( PAYLOADSIZE / 1048576 ))
+TARGET_MB=$(( TARGETSIZE / 1048576 ))
 
 msg "==================================================="
 msg "  INSTALLING CasperOS (Zero Live Session)"
-msg "  source: $SRCDISK : $PAYLOAD"
-msg "  target: $TARGET ($TARGETSIZE bytes, image $PAYLOADSIZE bytes)"
-msg "  The target disk will be OVERWRITTEN."
+msg "  source: $SRCDISK -> $PAYLOAD"
+msg "  target: $TARGET (${TARGET_MB} MB disk, ${PAYLOAD_MB} MB image)"
+msg "  The internal eMMC will be OVERWRITTEN."
 msg "  Remove the USB stick only after 'flash complete'."
 msg "==================================================="
-msg "flashing in 10 seconds..."
+msg "flashing in 10 seconds... (power off now to cancel)"
 $BB sleep 10
 msg "flashing $TARGET ..."
+
+# Live megabyte progress reporter on tablet screen (reads kernel eMMC write sectors)
+START_SECT=$($BB awk '{print $7}' "/sys/block/$TARGETNAME/stat" 2>/dev/null || echo 0)
+(
+    while true; do
+        $BB sleep 5
+        CUR_SECT=$($BB awk '{print $7}' "/sys/block/$TARGETNAME/stat" 2>/dev/null || echo "$START_SECT")
+        WRITTEN_MB=$(( (CUR_SECT - START_SECT) / 2048 ))
+        [ "$WRITTEN_MB" -gt 0 ] && msg "flashing progress: ${WRITTEN_MB} MB / ~${PAYLOAD_MB} MB written to $TARGET ..."
+    done
+) &
+MON_PID=$!
 
 XZ_RC_FILE="/tmp/xz.rc"
 $BB rm -f "$XZ_RC_FILE"
@@ -180,10 +266,15 @@ case "$PAYLOAD" in
         $BB dd if="$PAYLOAD" of="$TARGET" bs=4M conv=fsync 2>/dev/null
         ;;
 esac
-if [ $? -eq 0 ]; then
+FLASH_RC=$?
+
+kill "$MON_PID" 2>/dev/null || true
+wait "$MON_PID" 2>/dev/null || true
+
+if [ "$FLASH_RC" -eq 0 ]; then
     $BB sync
     msg "flash complete — CASPER_FLASH_DONE"
-    msg "CasperOS installed. Remove the USB stick; rebooting in 5 seconds..."
+    msg "CasperOS installed! Remove the USB stick now; rebooting in 5 seconds..."
     $BB sleep 5
     $BB reboot -f
 fi
@@ -192,9 +283,9 @@ INITEOF
 
 chmod 755 "${DESTDIR}/init"
 
-for m in xhci_hcd xhci_pci ehci_hcd ehci_pci usb_storage uas \
+for m in xhci_hcd xhci_pci ehci_hcd ehci_pci uhci_hcd usb_storage uas \
          ahci ata_piix sd_mod sr_mod \
-         mmc_core mmc_block sdhci sdhci_acpi sdhci_pci dw_dmac \
-         exfat vfat fat ntfs3 nls_cp437 nls_ascii nls_utf8 ext4 isofs loop; do
+         mmc_core mmc_block sdhci sdhci_acpi sdhci_pci cqhci dw_dmac iosf_mbi \
+         exfat vfat fat ntfs3 nls_cp437 nls_ascii nls_utf8 ext4 isofs loop dm_mod; do
     echo "$m" >> "${DESTDIR}/conf/modules" 2>/dev/null || true
 done
