@@ -5,6 +5,16 @@ N220 / N240 tablet (Intel Atom Z3735F Bay Trail, 2 GB RAM, 32-bit UEFI).
 Built from this repo on GitHub Actions, verified by an automated KVM boot
 test of both kernels, and published as split `.img.xz` parts in Releases.
 
+> **Live-system audit (2026-12-29):** a read-only, 20-domain audit of the
+> running tablet — 218 findings (19 High / 62 Medium / 98 Low / 39 Info),
+> a deduplicated problem register and the verified-fix history — is in
+> [`docs/audit/2026-12-29/`](docs/audit/2026-12-29/README.md).
+> Note: the tablet this audit ran on has diverged from the image described
+> below (it now runs **greetd → Phosh/Phoc**, **PulseAudio + 800 Hz LADSPA
+> basscut**, `swappiness=60`, zram 2 GB, and several live-only fixes from
+> 2026-12-16…29); the audit lists every drift and the open GitHub issues
+> track the rest. The description below is the flashable image state.
+
 Everything is baked in — nothing runs after first boot:
 
 - **32-bit UEFI GRUB** (`i386-efi`, installed at both `/EFI/BOOT/BOOTIA32.EFI`
