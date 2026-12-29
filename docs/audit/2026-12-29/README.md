@@ -60,8 +60,7 @@ one domain; the deduplicated register below collapses them). **218 finding rows:
 | 20 | [Repository / GitHub gap analysis](domains/20-repo-github-gap-analysis.md) | 3 | 6 | 4 | 2 | 15 |
 | | **Total (raw rows, overlapping)** | **19** | **62** | **98** | **39** | **218** |
 
-Status of all rows: **Open**, except 3 marked Mitigated (07 #7, 15 #13) and one
-Mitigated (07 #7). Prior fixes that are verified active are listed in the
+Status of all rows: **Open**, except 07 #7 and 15 #13 which are marked **Mitigated**. Prior fixes that are verified active are listed in the
 [Fixes verified active](#fixes-verified-active) section and in report 16.
 
 ---
@@ -223,6 +222,38 @@ chronological register with evidence in report 16):
 5. **Verify on hardware:** explicit suspend/resume test (M-08); retest
    `intel_idle.max_cstate > 1` on 6.12 (M-01); test candidate→verify→rollback
    flow after H-08 fixes.
+
+---
+
+## Tracked GitHub issues
+
+Every deduplicated register item is tracked as an issue:
+
+- **H-01** — Audio volume sharing — [#1](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/1)
+- **H-02** — Fast Boot/hibernate + cross-kernel resume — [#2](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/2)
+- **H-03** — No auth boundary — [#3](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/3)
+- **H-04** — OpenCode remote pairing/policy/token — [#4](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/4)
+- **H-05** — Kernel hardening off / no firewall — [#5](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/5)
+- **H-06** — Backup bloat/local-only/credentials — [#6](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/6)
+- **H-07** — Journal retention/coredumps/logrotate — [#7](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/7)
+- **H-08** — Health gate/initrd naming/preflight — [#8](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/8)
+- **H-09** — Repo/CI/docs divergence — [#9](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/9)
+- **H-10** — Plaintext SWITCH_TOKEN — [#10](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/10)
+- **M-01** — Turbo disabled / cstate / thermal — [#11](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/11)
+- **M-02** — Stuck plymouthd — [#12](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/12)
+- **M-03** — Shutdown swapoff OOM / zram cap — [#13](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/13)
+- **M-05** — mma8653 out-of-tree module — [#14](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/14)
+- **M-06** — Pending security updates / holds — [#15](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/15)
+- **M-07** — ESP dirty / dosfstools / fsck policy — [#16](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/16)
+- **M-08** — s2idle resume unverified / Phoc EBUSY — [#17](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/17)
+- **M-09** — Battery health / charge limit / polling — [#18](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/18)
+- **M-11** — Turkish input / stale GNOME leftovers — [#19](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/19)
+- **M-12** — ATL leftovers / bloat / sensitive logs — [#20](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/20)
+- **M-13** — Firewall / sysctls / Wi-Fi profiles / BT — [#21](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/21)
+- **M-14** — OV2680 camera unbound — [#22](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/22)
+- **M-15** — License / stale docs / placeholder password — [#23](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/23)
+- **M-16** — Bundle stale / stale casper scripts — [#24](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/24)
+- **L-01** — Cleanup sweep & low-severity hygiene — [#25](https://github.com/turanmertkaraca-bit/casper-nirvana-debian/issues/25)
 
 ---
 
