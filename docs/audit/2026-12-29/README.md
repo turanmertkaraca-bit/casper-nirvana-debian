@@ -1,5 +1,10 @@
 # CasperOS — Full OS & Device Audit (2026-12-29)
 
+> **Follow-up (2026-12-30):** cleanup applied after this audit — hibernate/Fast
+> Boot removed (cold poweroff restored), stuck `plymouthd` fixed, security
+> updates applied, backup slimmed 7.4 G → 4.4 G, disk 10 G → 14 G free, token
+> redacted. Details and verification: [2026-12-30 cleanup addendum](../2026-12-30-cleanup.md).
+
 Read-only, evidence-based audit of the live **Casper Nirvana N220** tablet running
 CasperOS 1.0, performed on **2026-12-29** by **20 parallel specialist subagents**.
 Each subagent inspected one domain of the live system (hardware, storage, boot,
