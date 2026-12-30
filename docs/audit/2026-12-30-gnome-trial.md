@@ -1,5 +1,11 @@
 # GNOME 48 trial with Phosh fallback — 2026-12-30
 
+> **Follow-up (same day, 14:30):** Phosh was subsequently removed at the
+> owner’s request; greetd now starts GNOME directly and the Phosh fallback
+> described below no longer exists. See
+> [Phosh removal notes](2026-12-30-phosh-removed.md). Sections below are kept
+> as the historical trial record.
+
 After the cleanup, the owner asked to return to GNOME (touch-friendly and
 clean) while keeping it light. This sets up **GNOME 48 on Wayland as the
 default session**, launched directly by greetd (no GDM), with **Phosh as the

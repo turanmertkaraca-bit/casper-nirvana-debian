@@ -6,8 +6,12 @@
 > redacted. Details and verification: [2026-12-30 cleanup addendum](../2026-12-30-cleanup.md).
 >
 > **GNOME trial (2026-12-30):** GNOME 48 installed as the default greetd
-> session without GDM, with automatic Phosh fallback and OpenCode on demand —
-> see [GNOME 48 trial notes](../2026-12-30-gnome-trial.md).
+> session without GDM and verified live after a cold boot; OpenCode autostart
+> restored at the owner's request — see [GNOME 48 trial notes](../2026-12-30-gnome-trial.md).
+>
+> **GNOME-only (2026-12-30):** Phosh removed at the owner's request — packages,
+> session scripts, services and configs stripped; greetd starts GNOME directly
+> — see [Phosh removal notes](../2026-12-30-phosh-removed.md).
 
 Read-only, evidence-based audit of the live **Casper Nirvana N220** tablet running
 CasperOS 1.0, performed on **2026-12-29** by **20 parallel specialist subagents**.
