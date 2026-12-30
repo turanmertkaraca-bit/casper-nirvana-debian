@@ -31,16 +31,39 @@ scripts/configs: `/var/backups/casper-gnome-20261230/`.
 | Favorites | `org.gnome.Settings.desktop` added to `org.gnome.shell favorite-apps` (works in both shells) |
 | `opencode-service` | Removed from `/etc/systemd/user/default.target.wants` (symlink moved to `/var/backups/casper-gnome-20261230/`); stays active in the current session, starts on demand after next boot |
 
-### OpenCode on demand
+### OpenCode autostart (restored at owner request)
 
-The always-on service was sitting at its 512 MiB `MemoryHigh` cap and pushing
-~0.5 GiB into swap on the 2 GB tablet. It is no longer enabled at boot. To use
-it after reboot:
+The always-on service was initially disabled for the trial (it sat at its
+512 MiB `MemoryHigh` cap and pushed ~0.5 GiB into swap on the 2 GB tablet).
+The owner then asked for OpenCode to start every boot again, so the enable
+symlink was restored to `/etc/systemd/user/default.target.wants/` before
+rebooting; `Linger=yes` for `lvy` lets the user service start at boot.
 
 ```bash
-systemctl --user start opencode-service.service          # start now
-systemctl --user enable --now opencode-service.service   # or restore always-on
+systemctl --user status opencode-service.service   # check
+systemctl --user disable opencode-service.service  # only if ever wanted off
 ```
+
+## Boot verification — 2026-12-30 14:03 (live)
+
+- greetd → `casper-start-session` → **GNOME 48.7 on Wayland** came up
+  directly (`Desktop=gnome`, `Type=wayland`, `Service=greetd`); no fallback
+  needed, `/tmp/casper-session.log` shows `greetd session request: 'gnome'`.
+- Running: `gnome-shell` (~203 MB RSS), `gnome-session`, `ibus-daemon`,
+  gsd-keyboard/power/media-keys/sound/rfkill/etc., `gjs` notification and
+  screensaver helpers. `plymouthd` is not running.
+- `opencode-service`: **enabled + active** since 14:03:55 (started after
+  wlan0 was up), status OK (46 tasks, ~419 MB memory current).
+- `enable-animations=true`, `text-scaling-factor=1.25`, `tr` input source,
+  favorites with Settings — all applied by the GNOME start script.
+- 0 failed system/user units; no kernel errors this boot; 0 failed login;
+  memory at idle ~899 MB used / **~1012 MB available**; root 14 G free.
+- Boot timing: firmware 7.6 s + loader 1.2 s + kernel 10.8 s + userspace
+  7.5 s = **27.0 s**; graphical target 5.3 s into userspace.
+- Expected non-fatal noise: keyring transient scope warnings at autologin,
+  bluetooth soft-blocked, gsd-media-keys hibernate/playback-repeat keybinding
+  warnings (hibernate removed; no repeat key), and no Xwayland at idle
+  (starts on demand).
 
 ## Touch / keyboard / RAM notes
 
