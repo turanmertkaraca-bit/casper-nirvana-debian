@@ -4,6 +4,10 @@
 > Boot removed (cold poweroff restored), stuck `plymouthd` fixed, security
 > updates applied, backup slimmed 7.4 G → 4.4 G, disk 10 G → 14 G free, token
 > redacted. Details and verification: [2026-12-30 cleanup addendum](../2026-12-30-cleanup.md).
+>
+> **GNOME trial (2026-12-30):** GNOME 48 installed as the default greetd
+> session without GDM, with automatic Phosh fallback and OpenCode on demand —
+> see [GNOME 48 trial notes](../2026-12-30-gnome-trial.md).
 
 Read-only, evidence-based audit of the live **Casper Nirvana N220** tablet running
 CasperOS 1.0, performed on **2026-12-29** by **20 parallel specialist subagents**.
