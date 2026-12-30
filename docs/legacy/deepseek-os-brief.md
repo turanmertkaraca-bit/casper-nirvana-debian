@@ -1,3 +1,5 @@
+> **LEGACY / HISTORICAL (archived 2026-12-30).** This document describes an earlier Debian 12 / initial-image stage and does **not** reflect the current live tablet (GNOME 48 via greetd, no GDM/Phosh, PulseAudio, hibernate removed, etc.). See [README](../../README.md) and [LIVE-SYSTEM.md](../LIVE-SYSTEM.md).
+
 # BUILD BRIEF — Custom Debian Image for Casper Nirvana N220
 
 Build a **small, polished, single-purpose Debian image** for one specific tablet.

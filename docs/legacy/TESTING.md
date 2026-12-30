@@ -1,3 +1,5 @@
+> **LEGACY / HISTORICAL (archived 2026-12-30).** This document describes an earlier Debian 12 / initial-image stage and does **not** reflect the current live tablet (GNOME 48 via greetd, no GDM/Phosh, PulseAudio, hibernate removed, etc.). See [README](../../README.md) and [LIVE-SYSTEM.md](../LIVE-SYSTEM.md).
+
 # TESTING.md — on-device checklist after flashing
 
 The automated KVM smoke test verifies boot, both kernels, GRUB/EFI setup,

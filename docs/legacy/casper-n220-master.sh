@@ -1,4 +1,6 @@
 #!/bin/bash
+# LEGACY / HISTORICAL (archived 2026-12-30) — does not reflect the current
+# live tablet. See README.md and docs/LIVE-SYSTEM.md at the repo root.
 # ╔══════════════════════════════════════════════════════════════════════════╗
 # ║                                                                            ║
 # ║   CASPER NIRVANA N220 / N240  —  MASTER FIX SCRIPT  v6.1                  ║
